@@ -1,4 +1,3 @@
-// @leadkit/db — Drizzle ORM schema placeholder
-// Will contain database schema, client, and migrations
-
-export const DB_PLACEHOLDER = true;
+export * from "./schema";
+export { getDb } from "./client";
+export type { Database } from "./client";

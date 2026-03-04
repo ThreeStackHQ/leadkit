@@ -1,16 +1,14 @@
 import { z } from "zod";
 
 const envSchema = z.object({
-  DATABASE_URL: z.string().url(),
+  DATABASE_URL: z.string().min(1),
   AUTH_SECRET: z.string().min(1),
-  NEXTAUTH_URL: z.string().url(),
-  STRIPE_SECRET_KEY: z.string().startsWith("sk_"),
-  STRIPE_WEBHOOK_SECRET: z.string().startsWith("whsec_"),
-  STRIPE_PRICE_INDIE: z.string().startsWith("price_"),
-  STRIPE_PRICE_PRO: z.string().startsWith("price_"),
-  RESEND_API_KEY: z.string().startsWith("re_"),
-  NEXT_PUBLIC_APP_URL: z.string().url(),
-  CRON_SECRET: z.string().min(1),
+  STRIPE_SECRET_KEY: z.string().min(1).optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
+  STRIPE_PRICE_INDIE: z.string().min(1).optional(),
+  STRIPE_PRICE_PRO: z.string().min(1).optional(),
+  RESEND_API_KEY: z.string().min(1).optional(),
+  NEXT_PUBLIC_APP_URL: z.string().min(1).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
