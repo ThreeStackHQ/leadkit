@@ -33,3 +33,13 @@
     @apply bg-background text-foreground;
   }
 }
+
+@keyframes gauge-fill {
+  from {
+    stroke-dasharray: 0 440;
+  }
+}
+
+.animate-gauge {
+  animation: gauge-fill 1.5s ease-out forwards;
+}
