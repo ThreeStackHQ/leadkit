@@ -3,6 +3,12 @@ import { z } from "zod";
 import { eq, and, ilike, count, desc, asc, sql } from "drizzle-orm";
 import { getDb, leads, leadEvents } from "@leadkit/db";
 import { validateApiKey } from "@/lib/api-key";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { corsHeaders } from "@/lib/cors";
+
+export async function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: corsHeaders });
+}
 
 const querySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -18,7 +24,25 @@ export async function GET(req: Request) {
   if (!apiKey) {
     return NextResponse.json(
       { status: "fail", message: "Invalid or missing API key" },
-      { status: 401 }
+      { status: 401, headers: corsHeaders }
+    );
+  }
+
+  // Rate limit: 60 requests per minute per workspace
+  const rl = checkRateLimit(`leads:${apiKey.workspaceId}`, {
+    windowMs: 60_000,
+    maxRequests: 60,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { status: "fail", message: "Rate limit exceeded" },
+      {
+        status: 429,
+        headers: {
+          ...corsHeaders,
+          "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)),
+        },
+      }
     );
   }
 
@@ -29,7 +53,7 @@ export async function GET(req: Request) {
   if (!parsed.success) {
     return NextResponse.json(
       { status: "fail", message: "Invalid query parameters", errors: parsed.error.flatten().fieldErrors },
-      { status: 422 }
+      { status: 422, headers: corsHeaders }
     );
   }
 
@@ -108,14 +132,17 @@ export async function GET(req: Request) {
     eventCount: eventCounts[lead.id] ?? 0,
   }));
 
-  return NextResponse.json({
-    status: "success",
-    data,
-    meta: {
-      page,
-      limit,
-      total: totalResult?.total ?? 0,
-      totalPages: Math.ceil((totalResult?.total ?? 0) / limit),
+  return NextResponse.json(
+    {
+      status: "success",
+      data,
+      meta: {
+        page,
+        limit,
+        total: totalResult?.total ?? 0,
+        totalPages: Math.ceil((totalResult?.total ?? 0) / limit),
+      },
     },
-  });
+    { headers: corsHeaders }
+  );
 }

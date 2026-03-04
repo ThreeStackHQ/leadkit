@@ -10,6 +10,7 @@ import {
   workspaceMembers,
   workspaceApiKeys,
 } from "@leadkit/db";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 const signupSchema = z.object({
   email: z.string().email().max(255),
@@ -18,7 +19,34 @@ const signupSchema = z.object({
 });
 
 export async function POST(req: Request) {
-  const body: unknown = await req.json();
+  // Rate limit: 5 signups per minute per IP
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  const rl = checkRateLimit(`signup:${ip}`, {
+    windowMs: 60_000,
+    maxRequests: 5,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { status: "fail", message: "Too many requests" },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)),
+        },
+      }
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json(
+      { status: "fail", message: "Invalid JSON body" },
+      { status: 400 }
+    );
+  }
+
   const parsed = signupSchema.safeParse(body);
 
   if (!parsed.success) {

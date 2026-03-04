@@ -4,6 +4,7 @@ import { eq, and, desc } from "drizzle-orm";
 import { getDb, leads, leadEvents } from "@leadkit/db";
 import { validateApiKey } from "@/lib/api-key";
 import { scoreLead } from "@/lib/scoring";
+import { corsHeaders } from "@/lib/cors";
 
 export async function GET(
   req: Request,

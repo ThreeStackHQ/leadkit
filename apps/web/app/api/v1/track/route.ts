@@ -4,6 +4,8 @@ import { eq, and } from "drizzle-orm";
 import { getDb, leads, leadEvents } from "@leadkit/db";
 import { validateApiKey } from "@/lib/api-key";
 import { scoreLead } from "@/lib/scoring";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { corsHeaders } from "@/lib/cors";
 
 const trackSchema = z.object({
   externalId: z.string().min(1).max(255),
@@ -12,22 +14,53 @@ const trackSchema = z.object({
   url: z.string().url().max(2048).optional(),
 });
 
+export async function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: corsHeaders });
+}
+
 export async function POST(req: Request) {
   const apiKey = await validateApiKey(req);
   if (!apiKey) {
     return NextResponse.json(
       { status: "fail", message: "Invalid or missing API key" },
-      { status: 401 }
+      { status: 401, headers: corsHeaders }
     );
   }
 
-  const body: unknown = await req.json();
+  // Rate limit: 120 requests per minute per workspace
+  const rl = checkRateLimit(`track:${apiKey.workspaceId}`, {
+    windowMs: 60_000,
+    maxRequests: 120,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { status: "fail", message: "Rate limit exceeded" },
+      {
+        status: 429,
+        headers: {
+          ...corsHeaders,
+          "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)),
+        },
+      }
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json(
+      { status: "fail", message: "Invalid JSON body" },
+      { status: 400, headers: corsHeaders }
+    );
+  }
+
   const parsed = trackSchema.safeParse(body);
 
   if (!parsed.success) {
     return NextResponse.json(
       { status: "fail", message: "Validation failed", errors: parsed.error.flatten().fieldErrors },
-      { status: 422 }
+      { status: 422, headers: corsHeaders }
     );
   }
 
@@ -79,11 +112,14 @@ export async function POST(req: Request) {
   // Score async
   scoreLead(lead.id, apiKey.workspaceId).catch(() => {});
 
-  return NextResponse.json({
-    status: "success",
-    data: {
-      eventId,
-      leadId: lead.id,
+  return NextResponse.json(
+    {
+      status: "success",
+      data: {
+        eventId,
+        leadId: lead.id,
+      },
     },
-  });
+    { headers: corsHeaders }
+  );
 }

@@ -2,6 +2,41 @@ import { eq, and } from "drizzle-orm";
 import { getDb, alerts, leads } from "@leadkit/db";
 import crypto from "crypto";
 
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+function isAllowedWebhookUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    // Only allow HTTPS URLs for webhook delivery (block internal networks)
+    if (parsed.protocol !== "https:") return false;
+    // Block internal/private IPs
+    const hostname = parsed.hostname;
+    if (
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname === "0.0.0.0" ||
+      hostname.startsWith("10.") ||
+      hostname.startsWith("192.168.") ||
+      hostname.startsWith("172.") ||
+      hostname === "169.254.169.254" ||
+      hostname.endsWith(".local") ||
+      hostname === "[::1]"
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function checkAndFireAlerts(
   workspaceId: string,
   leadId: string,
@@ -71,8 +106,10 @@ async function deliverAlert(
   const deliveryConfig = alert.deliveryConfig as Record<string, unknown> | null;
 
   if (alert.deliveryMethod === "webhook" && deliveryConfig?.url) {
+    const webhookUrl = deliveryConfig.url as string;
+    if (!isAllowedWebhookUrl(webhookUrl)) return;
     await deliverWebhook(
-      deliveryConfig.url as string,
+      webhookUrl,
       payload,
       (deliveryConfig.secret as string) ?? ""
     );
@@ -134,17 +171,23 @@ async function deliverEmail(
 
     const leadData = payload.lead as Record<string, unknown>;
 
+    const safeEvent = escapeHtml(String(payload.event ?? ""));
+    const safeLead = escapeHtml(String(leadData.name ?? leadData.email ?? leadData.externalId ?? ""));
+    const safeScore = escapeHtml(String(leadData.score ?? 0));
+    const safeTier = escapeHtml(String(leadData.tier ?? ""));
+    const safeTime = escapeHtml(String(payload.firedAt ?? ""));
+
     await resend.emails.send({
       from: "LeadKit <notifications@leadkit.dev>",
       to: email,
-      subject: `LeadKit Alert: ${payload.event}`,
+      subject: `LeadKit Alert: ${safeEvent}`,
       html: `
         <h2>LeadKit Alert</h2>
-        <p><strong>Event:</strong> ${payload.event}</p>
-        <p><strong>Lead:</strong> ${leadData.name ?? leadData.email ?? leadData.externalId}</p>
-        <p><strong>Score:</strong> ${leadData.score}</p>
-        <p><strong>Tier:</strong> ${leadData.tier}</p>
-        <p><strong>Time:</strong> ${payload.firedAt}</p>
+        <p><strong>Event:</strong> ${safeEvent}</p>
+        <p><strong>Lead:</strong> ${safeLead}</p>
+        <p><strong>Score:</strong> ${safeScore}</p>
+        <p><strong>Tier:</strong> ${safeTier}</p>
+        <p><strong>Time:</strong> ${safeTime}</p>
       `,
     });
   } catch {
